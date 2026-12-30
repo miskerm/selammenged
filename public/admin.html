@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Selam Menged — Admin</title>
+<style>
+:root{--cream:#FCEFE2;--ink:#2E120D;--muted:rgba(46,18,13,.6);--line:rgba(46,18,13,.2);--gold:#C99A3E;--red:#CF4630;--paper:#FDF3E8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Georgia,serif;background:var(--cream);color:var(--ink);min-height:100vh}
+button,input,textarea,select{font:inherit;color:inherit}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 24px;border-bottom:1px solid var(--line);background:var(--paper)}
+header h1{font-size:20px;font-weight:500}
+header a{font:11px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--ink);border-bottom:1px solid var(--line)}
+header button{font:11px ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;border:1px solid var(--line);padding:10px 14px;background:none;cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:24px}
+.panel{background:var(--paper);border:1px solid var(--line);padding:20px;margin-bottom:20px}
+.panel h2{font:600 24px "Arial Narrow",Arial,sans-serif;text-transform:uppercase;letter-spacing:.02em;margin-bottom:14px}
+label{display:block;font:11px ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 5px}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid var(--line);background:rgba(255,255,255,.5);outline:none}
+input:focus,textarea:focus,select:focus{border-color:var(--ink)}
+textarea{min-height:80px;resize:vertical}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:12px}
+.field{margin-bottom:12px}
+button.primary{background:var(--ink);color:var(--cream);border:1px solid var(--ink);padding:12px 22px;font:12px ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;width:100%}
+button.primary:hover{background:#4a1f18}
+button.small{padding:8px 12px;font:11px ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);background:none;cursor:pointer}
+button.small:hover{background:var(--ink);color:var(--cream)}
+button.small.danger{border-color:var(--red);color:var(--red)}
+button.small.danger:hover{background:var(--red);color:#fff}
+.msg{display:none;padding:12px 14px;border:1px solid var(--red);color:var(--red);font:12px ui-monospace,monospace;margin-bottom:14px;white-space:pre-wrap}
+.msg.on{display:block}
+.ok{display:none;padding:12px 14px;border:1px solid var(--gold);font:12px ui-monospace,monospace;margin-bottom:14px}
+.ok.on{display:block}
+#loginBox{max-width:420px;margin:10vh auto}
+.row{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:14px 0;flex-wrap:wrap}
+.row img{width:72px;height:96px;object-fit:cover;background:#F6EAD8;flex:none}
+.row .info{flex:1;min-width:160px}
+.row .info b{display:block;font-size:17px;font-weight:500}
+.row .info small{display:block;font:11px ui-monospace,monospace;color:var(--muted);margin-top:4px}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.thumbs img{width:56px;height:44px;object-fit:cover;border:1px solid var(--line)}
+.preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.preview img{width:64px;height:48px;object-fit:cover;border:1px solid var(--line)}
+#auth{display:none}
+#dash{display:none}
+@media(max-width:600px){header{padding:14px}main{padding:14px}.panel{padding:14px}.row img{width:56px;height:74px}}
+</style>
+</head>
+<body>
+<header><h1>Selam Menged — Admin</h1><a href="/" target="_blank" rel="noopener">https://t.me/Misker_10 ↗</a><button id="logout" style="display:none">Sign out</button></header>
+<main>
+  <div class="msg" id="msg"></div><div class="ok" id="ok"></div>
+  <section class="panel" id="loginBox"><h2>Admin sign in</h2>
+    <form id="loginForm"><div class="field"><label for="user">Username</label><input id="user" required></div><div class="field"><label for="pass">Password</label><input id="pass" type="password" required></div>
+    <button class="primary" type="submit">Sign in</button></form>
+  </section>
+
+  <div id="auth">
+    <section class="panel"><h2 id="formTitle">Add a car</h2>
+      <form id="carForm">
+        <div class="grid">
+          <div><label for="make">Make *</label><input id="make" required></div>
+          <div><label for="model">Model *</label><input id="model" required></div>
+          <div><label for="year">Year *</label><input id="year" type="number" min="1950" max="2026" required></div>
+          <div><label for="price">Price (ETB)</label><input id="price" type="number" min="0"></div>
+          <div><label for="status">Status</label><select id="status"><option value="active">Active</option><option value="hidden">Hidden</option></select></div>
+        </div>
+        <div class="field"><label for="desc">Description</label><textarea id="desc"></textarea></div>
+        <div class="field"><label for="photos">Photos * (up to 10, max 10 MB each)</label><input id="photos" type="file" accept="image/*" multiple></div>
+        <div class="preview" id="preview"></div>
+        <div style="display:flex;gap:10px;margin-top:14px"><button class="primary" type="submit">Save car</button><button class="small" id="cancelEdit" type="button" style="display:none">Cancel edit</button></div>
+      </form>
+    </section>
+    <section class="panel"><h2>Cars</h2><div id="carList"></div></section>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const err = t => { $('#msg').textContent = t; $('#msg').classList.add('on'); $('#ok').classList.remove('on'); };
+const ok = t => { $('#ok').textContent = t; $('#ok').classList.add('on'); $('#msg').classList.remove('on'); };
+const clear = () => { $('#msg').classList.remove('on'); $('#ok').classList.remove('on'); };
+async function req(path, options={}) {
+  const r = await fetch(path, { credentials:'same-origin', headers:{'content-type':'application/json'}, ...options });
+  const j = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+let editId = null;
+async function boot() {
+  clear();
+  try {
+    const s = await req('/api/admin/login');
+    if (s.authenticated) showDash(); else $('#loginBox').style.display = '';
+  } catch (e) { err(e.message); }
+}
+function showDash() {
+  $('#loginBox').style.display = 'none'; $('#auth').style.display = ''; $('#logout').style.display = '';
+  loadCars();
+}
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); clear();
+  try { await req('/api/admin/login', { method:'POST', body:JSON.stringify({ username:$('#user').value, password:$('#pass').value }) }); $('#user').value=''; $('#pass').value=''; showDash(); }
+  catch (er) { err(er.message); }
+};
+$('#logout').onclick = async () => {
+  await req('/api/admin/logout', { method:'POST' });
+  $('#auth').style.display='none'; $('#loginBox').style.display=''; $('#logout').style.display='none';
+};
+$('#photos').onchange = () => {
+  const box = $('#preview'); box.innerHTML = '';
+  [...$('#photos').files].slice(0,10).forEach(f => {
+    if (!f.type.startsWith('image/')) { err(`Photos: "${f.name}" is not an image.`); return; }
+    if (f.size > 10*1024*1024) { err(`Photos: "${f.name}" exceeds 10 MB.`); return; }
+    const im = document.createElement('img'); im.src = URL.createObjectURL(f); box.appendChild(im);
+  });
+  clear();
+};
+async function filesToDataUrls() {
+  return Promise.all([...$('#photos').files].map(f => new Promise((res, rej) => {
+    const rd = new FileReader(); rd.onerror = () => rej(new Error('Could not read ' + f.name));
+    rd.onload = () => res({ dataUrl: rd.result }); rd.readAsDataURL(f);
+  })));
+}
+function resetForm() {
+  editId = null; $('#formTitle').textContent = 'Add a car'; $('#cancelEdit').style.display='none'; $('#carForm').reset(); $('#preview').innerHTML='';
+}
+$('#cancelEdit').onclick = resetForm;
+$('#carForm').onsubmit = async e => {
+  e.preventDefault(); clear();
+  const make = $('#make').value.trim(), model = $('#model').value.trim(), year = +$('#year').value;
+  if (!make) return err('Make: required.');
+  if (!model) return err('Model: required.');
+  if (!year || year < 1950 || year > new Date().getFullYear()) return err(`Year: enter 1950–${new Date().getFullYear()}.`);
+  const fileList = [...$('#photos').files];
+  if (!editId && !fileList.length) return err('Photos: choose at least one photo.');
+  if (fileList.length > 10) return err('Photos: maximum 10.');
+  for (const f of fileList) if (!f.type.startsWith('image/') || f.size > 10*1024*1024) return err(`Photos: invalid file "${f.name}".`);
+  try {
+    const body = { make, model, year, price_etb: $('#price').value || null, description: $('#desc').value, status: $('#status').value };
+    if (fileList.length) body.photos = await filesToDataUrls();
+    if (editId) await req('/api/cars/' + editId, { method:'PATCH', body:JSON.stringify(body) });
+    else await req('/api/cars', { method:'POST', body:JSON.stringify(body) });
+    ok(editId ? 'Car updated.' : 'Car saved to Turso and photos uploaded to R2.');
+    resetForm(); await loadCars();
+  } catch (er) { err(er.message); }
+};
+async function loadCars() {
+  try {
+    const { cars } = await req('/api/cars?all=1');
+    const list = $('#carList'); list.innerHTML = '';
+    if (!cars.length) { list.innerHTML = '<p style="font:12px ui-monospace,monospace;color:var(--muted)">No cars yet.</p>'; return; }
+    cars.forEach(c => {
+      const row = document.createElement('div'); row.className = 'row';
+      const first = c.photos?.[0]?.thumb_url || '';
+      row.innerHTML = `<img src="${esc(first)}" alt="" loading="lazy">` +
+        `<div class="info"><b>${esc(c.make)} ${esc(c.model)}</b><small>${esc(c.year)} · ${c.price_etb ? 'ETB ' + Number(c.price_etb).toLocaleString('en-US') : 'No price'} · ${esc(c.status)}</small>` +
+        `<div class="thumbs">${(c.photos||[]).map(p=>`<img src="${esc(p.thumb_url)}" alt="" loading="lazy">`).join('')}</div></div>` +
+        `<button class="small" data-act="edit">Edit</button><button class="small" data-act="toggle">${c.status==='hidden'?'Unhide':'Hide'}</button><button class="small danger" data-act="delete">Delete</button>`;
+      row.querySelector('[data-act=edit]').onclick = () => {
+        editId = c.id; $('#formTitle').textContent = 'Edit car'; $('#cancelEdit').style.display='';
+        $('#make').value = c.make; $('#model').value = c.model; $('#year').value = c.year;
+        $('#price').value = c.price_etb ?? ''; $('#desc').value = c.description || ''; $('#status').value = c.status;
+        window.scrollTo({top:0,behavior:'smooth'});
+      };
+      row.querySelector('[data-act=toggle]').onclick = async () => {
+        try { await req('/api/cars/'+c.id, { method:'PATCH', body:JSON.stringify({ status: c.status==='hidden'?'active':'hidden' }) }); await loadCars(); } catch (er) { err(er.message); }
+      };
+      row.querySelector('[data-act=delete]').onclick = async () => {
+        if (!confirm(`Delete ${c.make} ${c.model} and its photos?`)) return;
+        try { await req('/api/cars/'+c.id, { method:'DELETE' }); await loadCars(); } catch (er) { err(er.message); }
+      };
+      list.appendChild(row);
+    });
+  } catch (er) { err(er.message); }
+}
+boot();
+</script>
+</body>
+</html>
