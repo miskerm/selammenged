@@ -38,6 +38,7 @@ button.small.danger:hover{background:var(--red);color:#fff}
 .row .info{flex:1;min-width:160px}
 .row .info b{display:block;font-size:17px;font-weight:500}
 .row .info small{display:block;font:11px ui-monospace,monospace;color:var(--muted);margin-top:4px}
+.row .info small.details{white-space:pre-wrap;line-height:1.5}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .thumbs img{width:56px;height:44px;object-fit:cover;border:1px solid var(--line)}
 .preview{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
@@ -155,7 +156,8 @@ async function loadCars() {
       const row = document.createElement('div'); row.className = 'row';
       const first = c.photos?.[0]?.thumb_url || '';
       row.innerHTML = `<img src="${esc(first)}" alt="" loading="lazy">` +
-        `<div class="info"><b>${esc(c.make)} ${esc(c.model)}</b><small>${esc(c.year)} · ${c.price_etb ? 'ETB ' + Number(c.price_etb).toLocaleString('en-US') : 'No price'} · ${esc(c.status)}</small>` +
+        `<div class="info"><b>${esc(c.make)} ${esc(c.model)}</b><small>${esc(c.year)} · ${c.price_etb != null ? 'ETB ' + Number(c.price_etb).toLocaleString('en-US') : 'No price'} · ${esc(c.status)}</small>` +
+        (c.description ? `<small class="details">${esc(c.description)}</small>` : '') +
         `<div class="thumbs">${(c.photos||[]).map(p=>`<img src="${esc(p.thumb_url)}" alt="" loading="lazy">`).join('')}</div></div>` +
         `<button class="small" data-act="edit">Edit</button><button class="small" data-act="toggle">${c.status==='hidden'?'Unhide':'Hide'}</button><button class="small danger" data-act="delete">Delete</button>`;
       row.querySelector('[data-act=edit]').onclick = () => {

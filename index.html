@@ -564,7 +564,16 @@ const ease = { expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t), out3: t => 1 - 
 
 /* ---------------- three.js room ---------------- */
 const canvas = $('#gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// Some mobile browsers disable WebGL or run out of graphics memory. Keep the
+// rest of the site usable in that case; the phone gets the regular car list.
+const renderer = (() => {
+  try {
+    return new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (error) {
+    console.warn('3D gallery unavailable; using the car list instead.', error);
+    return { setPixelRatio() {}, setSize() {}, render() {}, capabilities: { getMaxAnisotropy: () => 1 } };
+  }
+})();
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -994,6 +1003,8 @@ function openList() {
 }
 function setToggle(v) { document.querySelectorAll('#toggle button').forEach(b => b.classList.toggle('on', b.dataset.go === v)); }
 document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); a.dataset.go === 'list' ? openList() : backToGallery(); }));
+// A card list is lighter and reliable on phones, and the gallery toggle stays available.
+if (isMobile()) openList();
 renderList();
 document.querySelectorAll('.arow>button').forEach(b => b.addEventListener('click', () => {
   const row = b.parentElement, body = row.querySelector('.abody'), open = !row.classList.contains('open');
@@ -1131,13 +1142,15 @@ addEventListener('keydown', e => {
 
 /* ---------------- rebuild after data changes ---------------- */
 function rebuildGallery() {
+  const listWasOpen = list.classList.contains('on');
   buildFrames();
-  st.mode = 'walk'; st.glide = null; st.focusSlot = -1;
+  st.mode = listWasOpen ? 'list' : 'walk'; st.glide = null; st.focusSlot = -1;
   st.th = st.thTarget = slotAngle(0) + D();
   st.pose = walkPose();
   pill.classList.remove('on');
   feedIndex = 0; lastRecycleTh = st.th;
   renderList();
+  if (listWasOpen) setToggle('list');
   emptyGallery.classList.toggle('on', query.length > 0 && visibleCars().length === 0);
 }
 function mapDatabaseCar(car) {
