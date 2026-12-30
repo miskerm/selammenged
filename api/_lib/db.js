@@ -4,7 +4,9 @@ import { requireEnv } from './config.js';
 let clientPromise = null;
 export function db() {
   if (!clientPromise) {
-    const { TURSO_URL, TURSO_TOKEN } = requireEnv(['TURSO_URL', 'TURSO_TOKEN']);
+    const { TURSO_URL: configuredUrl, TURSO_TOKEN: configuredToken } = requireEnv(['TURSO_URL', 'TURSO_TOKEN']);
+    const TURSO_URL = configuredUrl.trim();
+    const TURSO_TOKEN = configuredToken.trim();
     const auth = !TURSO_URL.startsWith('file:') && TURSO_TOKEN ? { authToken: TURSO_TOKEN } : {};
     clientPromise = Promise.resolve(createClient({ url: TURSO_URL, ...auth }));
   }

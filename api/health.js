@@ -37,7 +37,7 @@ export default async function handler(req, res) {
     let database = 'not configured';
     if (process.env.TURSO_URL && process.env.TURSO_TOKEN) {
       try {
-        await probeTurso(process.env.TURSO_URL, process.env.TURSO_TOKEN);
+        await probeTurso(process.env.TURSO_URL.trim(), process.env.TURSO_TOKEN.trim());
         const { ensureSchema, one } = await import('./_lib/db.js');
         const c = await ensureSchema();
         await one(c, 'SELECT 1 AS ok');
