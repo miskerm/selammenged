@@ -15,7 +15,7 @@ let migrated = false;
 export async function ensureSchema() {
   const c = await db();
   if (migrated) return c;
-  await c.batch([
+  const statements = [
     `CREATE TABLE IF NOT EXISTS cars (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       make TEXT NOT NULL,
@@ -57,7 +57,12 @@ export async function ensureSchema() {
       PRIMARY KEY (chat_id, message_id)
     )`,
     `CREATE INDEX IF NOT EXISTS idx_telegram_media_group ON telegram_posts(chat_id, media_group_id)`,
-  ]);
+  ];
+  // Run schema statements individually. Some Turso endpoints reject the
+  // client's multi-statement batch request with HTTP 400.
+  for (const sql of statements) {
+    await c.execute(sql);
+  }
   migrated = true;
   return c;
 }
