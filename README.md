@@ -27,14 +27,21 @@ npm run dev
 
 ### Telegram broker channel
 
-Create a bot with BotFather and add it as an admin to the channel `https://t.me/Misker_10` with permission to read posts. Set the webhook to:
+The broker can publish a vehicle as a single post or photo album in the configured Telegram channel. Add the bot as a channel administrator with permission to post/read channel updates. Set `BOT_TOKEN`, `WEBHOOK_SECRET`, and `GROUP_ID=@Misker_10` in the environment (a numeric channel ID also works).
 
-```
-POST https://your-domain/api/telegram/webhook
-X-Telegram-Bot-Api-Secret-Token: WEBHOOK_SECRET
+Use either labeled lines or the positional format below. A photo album is imported as one car; its caption should be on the first photo.
+
+```text
+Make: Toyota
+Model: Corolla
+Year: 2018
+Price: 1,500,000 ETB
+Description: Clean interior, recently serviced.
 ```
 
-Caption format, one item per line: `make`, `model`, `year`, `price`, then description. Album photos become one Broker car. Edits update it; deleting or replying `SOLD` hides or marks it sold. Only posts from `GROUP_ID` are accepted. All other users sign up on the website with name, phone and password (hashed with bcrypt) and post through the website form.
+Or, positionally: make, model, year, price, then description, each on its own line. The webhook imports new and edited channel posts to the cars table. To hide a listing, post `SOLD` as a reply to its original channel post.
+
+After deploying the project to Vercel, register the webhook with Telegram using the deployment's HTTPS domain and the same `WEBHOOK_SECRET` configured in Vercel. Set allowed updates to `channel_post` and `edited_channel_post`, and use one webhook connection so album messages arrive in order. Do not put the bot token or webhook secret in frontend files or commit them.
 
 ### Ordering and Premium
 

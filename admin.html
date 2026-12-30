@@ -96,7 +96,7 @@ async function boot() {
   } catch (e) { err(e.message); }
 }
 function showDash() {
-  $('#loginBox').style.display = 'none'; $('#auth').style.display = ''; $('#logout').style.display = '';
+  $('#loginBox').style.display = 'none'; $('#auth').style.display = 'block'; $('#logout').style.display = '';
   loadCars();
 }
 $('#loginForm').onsubmit = async e => {

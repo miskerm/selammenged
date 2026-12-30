@@ -9,6 +9,8 @@
 
 # production
 /build
+/local-dev.db*
+/public/uploads/
 
 # debug
 npm-debug.log*

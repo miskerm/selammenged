@@ -5,7 +5,8 @@ let clientPromise = null;
 export function db() {
   if (!clientPromise) {
     const { TURSO_URL, TURSO_TOKEN } = requireEnv(['TURSO_URL', 'TURSO_TOKEN']);
-    clientPromise = Promise.resolve(createClient({ url: TURSO_URL, authToken: TURSO_TOKEN }));
+    const auth = !TURSO_URL.startsWith('file:') && TURSO_TOKEN ? { authToken: TURSO_TOKEN } : {};
+    clientPromise = Promise.resolve(createClient({ url: TURSO_URL, ...auth }));
   }
   return clientPromise;
 }
@@ -14,7 +15,7 @@ let migrated = false;
 export async function ensureSchema() {
   const c = await db();
   if (migrated) return c;
-  await c.executeBatch([
+  await c.batch([
     `CREATE TABLE IF NOT EXISTS cars (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       make TEXT NOT NULL,
@@ -47,6 +48,15 @@ export async function ensureSchema() {
       car_id INTEGER,
       created_at TEXT NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS telegram_posts (
+      chat_id TEXT NOT NULL,
+      message_id INTEGER NOT NULL,
+      media_group_id TEXT,
+      car_id INTEGER,
+      photo_file_id TEXT,
+      PRIMARY KEY (chat_id, message_id)
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_telegram_media_group ON telegram_posts(chat_id, media_group_id)`,
   ]);
   migrated = true;
   return c;

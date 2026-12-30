@@ -28,11 +28,13 @@ export function checkCredentials(username, password) {
 export function createSessionCookie() {
   const exp = String(Math.floor(Date.now() / 1000) + MAX_AGE);
   const payload = `admin.${exp}`;
-  return `${COOKIE}=${payload}.${sign(payload)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`;
+  const secure = process.env.LOCAL_DEV_SERVER === '1' ? '' : 'Secure; ';
+  return `${COOKIE}=${payload}.${sign(payload)}; HttpOnly; ${secure}SameSite=Lax; Path=/; Max-Age=${MAX_AGE}`;
 }
 
 export function clearSessionCookie() {
-  return `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
+  const secure = process.env.LOCAL_DEV_SERVER === '1' ? '' : 'Secure; ';
+  return `${COOKIE}=; HttpOnly; ${secure}SameSite=Lax; Path=/; Max-Age=0`;
 }
 
 export function isAdmin(req) {
