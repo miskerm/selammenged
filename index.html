@@ -497,6 +497,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let postedCars = load(LS.cars, []);
+let remoteCars = [];
 let users = load(LS.users, []);
 let user = load(LS.session, null);
 let favs = load(LS.favs, []);
@@ -506,7 +507,7 @@ function formatPrice(etb) {
 }
 let query = '';
 const F = {};
-const allCars = () => [...SAMPLE_CARS, ...postedCars];
+const allCars = () => [...(remoteCars.length ? [] : SAMPLE_CARS), ...postedCars, ...remoteCars];
 const carById = id => allCars().find(c => c.id === id);
 const badge = c => `<span class="badge ${(c.sellerType || '').toLowerCase().replace(/\s+/g, '-')}">${esc(c.sellerType || 'Private seller')}</span>`;
 const byAlpha = (a, b) => String(a.make).localeCompare(String(b.make), 'en') || String(a.model).localeCompare(String(b.model), 'en') || (+a.year - +b.year);
@@ -1139,6 +1140,35 @@ function rebuildGallery() {
   renderList();
   emptyGallery.classList.toggle('on', query.length > 0 && visibleCars().length === 0);
 }
+function mapDatabaseCar(car) {
+  const description = String(car.description || '');
+  const field = name => description.match(new RegExp(`(?:^|\\n)\\s*${name}\\s*[:=]\\s*([^\\n]+)`, 'i'))?.[1]?.trim() || '';
+  const photos = (car.photos || []).map(p => p.large_url || p.medium_url || p.thumb_url).filter(Boolean);
+  const fallbackPhoto = SAMPLE_CARS[0].photo;
+  const mileage = field('mileage').replace(/[^\d]/g, '');
+  return {
+    id: `db_${car.id}`, dbId: car.id, make: car.make, model: car.model,
+    year: Number(car.year), price: car.price_etb, price_etb: car.price_etb,
+    desc: description, description, photos, photo: photos[0] || fallbackPhoto,
+    wall: photos[0] || SAMPLE_CARS[0].wall, source: 'telegram',
+    seller: 'Misker_10', sellerType: 'Telegram', contact: '@Misker_10',
+    posted: String(car.created_at || '').slice(0, 10), status: car.status,
+    fuel: field('fuel'), transmission: field('transmission'),
+    condition: field('condition'), mileage: mileage ? Number(mileage) : null,
+    color: field('colou?r'), city: field('city') || 'Addis Ababa',
+  };
+}
+async function loadRemoteCars() {
+  try {
+    const response = await fetch('/api/cars', { cache: 'no-store' });
+    if (!response.ok) return;
+    const result = await response.json();
+    remoteCars = (result.cars || []).map(mapDatabaseCar);
+    rebuildGallery();
+  } catch (error) {
+    console.warn('Could not load published car listings.', error);
+  }
+}
 function deleteCar(id, closePage) {
   const car = carById(id); if (!car || !canDelete(car)) return;
   postedCars = postedCars.filter(c => c.id !== id); save(LS.cars, postedCars);
@@ -1616,6 +1646,7 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
+void loadRemoteCars();
 window.__st = st; window.__cam = camera; window.__scene = scene; window.__frames = frames; window.__cars = allCars; window.__query = q => { qInput.value = q; applyQuery(); };
 </script>
 </body>

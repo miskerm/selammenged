@@ -10,6 +10,37 @@ function secretMatches(actual, expected) {
   return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
 }
 
+function parsePrice(value) {
+  const raw = String(value || '').toLowerCase().trim();
+  const numberText = raw.replace(/,/g, '').match(/\d+(?:\.\d+)?/)?.[0];
+  if (!numberText) return null;
+  const amount = Number(numberText);
+  const multiplier = /(?:m|mn|million|millions)(?:\b|$)/i.test(raw) ? 1_000_000
+    : /(?:k|thousand|thousands)(?:\b|$)/i.test(raw) ? 1_000
+    : 1;
+  return Math.round(amount * multiplier);
+}
+
+const makes = ['Toyota', 'Isuzu', 'Hyundai', 'Nissan', 'Mitsubishi', 'Mazda', 'Suzuki', 'Kia', 'Honda', 'Ford', 'BMW', 'Mercedes-Benz', 'Volkswagen', 'Subaru', 'Land Rover', 'Peugeot', 'Renault', 'Volvo'];
+const knownModelMakes = [
+  ['Toyota', /\b(hilux|corolla|vitz|platz|hiace|yaris|rav4|prado|land cruiser|fortuner|dyna|coaster)\b/i],
+  ['Isuzu', /\b(npr|elf|fsr|forward|d-max)\b/i],
+  ['Hyundai', /\b(getz|accent|tucson|kona|elantra|i10|i20|i30)\b/i],
+  ['Nissan', /\b(sunny|march|x-trail|patrol|navara)\b/i],
+  ['Mitsubishi', /\b(lancer|pajero|canter|l200)\b/i],
+  ['Mazda', /\b(demio|mazda\s*3|mazda\s*6|bt-50)\b/i],
+  ['Suzuki', /\b(swift|vitara|alto|carry)\b/i],
+  ['Kia', /\b(picanto|rio|sportage|sorento)\b/i],
+  ['Honda', /\b(civic|fit|cr-v|accord)\b/i],
+];
+
+function inferMake(model) {
+  const known = knownModelMakes.find(([, pattern]) => pattern.test(model));
+  if (known) return known[0];
+  const explicit = makes.find(make => make.toLowerCase() === String(model).trim().toLowerCase());
+  return explicit || null;
+}
+
 function parseListing(text) {
   const lines = String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const values = {};
@@ -18,7 +49,8 @@ function parseListing(text) {
   let inDescription = false;
   const keys = {
     make: 'make', brand: 'make', model: 'model', year: 'year',
-    price: 'price', priceetb: 'price', description: 'description', desc: 'description',
+    price: 'price', priceetb: 'price', waga: 'price', 'ዋጋ': 'price',
+    description: 'description', desc: 'description',
   };
 
   for (const line of lines) {
@@ -34,12 +66,14 @@ function parseListing(text) {
         values[field] = match[2];
         inDescription = false;
       }
-    } else if (inDescription) {
+    } else if (inDescription || keyed) {
+      // Keep extra labeled facts (fuel, mileage, transmission, colour, etc.)
+      // in the description instead of silently dropping them.
       descriptionLines.push(line);
     }
   }
 
-  if (!keyed) {
+  if (!keyed && lines.length >= 4) {
     values.make = lines[0];
     values.model = lines[1];
     values.year = lines[2];
@@ -47,14 +81,34 @@ function parseListing(text) {
     descriptionLines.push(...lines.slice(4));
   }
 
+  const source = String(text || '').trim();
+  if (!values.year) values.year = source.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  if (!values.price) {
+    values.price = source.match(/(?:\bprice(?:\s*etb)?\b|\bwaga\b|ዋጋ)\s*[:=]?\s*([\d,]+(?:\.\d+)?\s*(?:million|millions|mn|m|thousand|thousands|k)?)/i)?.[1];
+  }
+  if (!String(values.model || '').trim()) {
+    const yearIndex = source.search(/\b(?:19|20)\d{2}\b/);
+    if (yearIndex >= 0) {
+      const prefix = source.slice(0, yearIndex).replace(/\bmodel\s*[:=]?\s*$/i, '').trim();
+      const makePrefix = prefix.match(new RegExp(`^(${makes.join('|')})\\s+(.+)$`, 'i'));
+      if (makePrefix) {
+        values.make = values.make || makePrefix[1];
+        values.model = makePrefix[2];
+      } else {
+        values.model = prefix;
+      }
+    }
+  }
+  if (!String(values.make || '').trim()) values.make = inferMake(values.model || '');
+  if (source && descriptionLines.length === 0 && !keyed) descriptionLines.push(source);
+
   const year = Number(String(values.year || '').match(/\d{4}/)?.[0]);
-  const priceDigits = String(values.price || '').replace(/[^\d]/g, '');
   if (!String(values.make || '').trim() || !String(values.model || '').trim() || !Number.isInteger(year)) return null;
   return {
     make: String(values.make).trim(),
     model: String(values.model).trim(),
     year,
-    price_etb: priceDigits ? Number(priceDigits) : null,
+    price_etb: parsePrice(values.price),
     description: descriptionLines.join('\n').trim() || null,
   };
 }
