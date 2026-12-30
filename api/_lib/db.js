@@ -1,4 +1,4 @@
-import { createClient } from '@libsql/client';
+import { createClient } from '@tursodatabase/serverless/compat';
 import { requireEnv } from './config.js';
 
 let clientPromise = null;
