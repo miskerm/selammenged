@@ -373,6 +373,10 @@ body.paged .gui{opacity:0;visibility:hidden;transition:opacity .3s ease,visibili
 @media (min-width:820px) and (max-aspect-ratio:1/1){
   .headline{font-size:calc(150*var(--u))}
 }
+/* Shown only if the device has no WebGL at all */
+body.no-webgl #gl,body.no-webgl #veil{display:none}
+body.no-webgl #webglMsg{display:flex}
+#webglMsg{display:none;position:fixed;inset:52px 0 0;z-index:12;align-items:center;justify-content:center;text-align:center;padding:24px;background:linear-gradient(180deg,#FBEEDF 0%,#FBEEDF 38%,#B83A2D 38%,#AD3428 100%);color:#FFF9EC;font:12px ui-monospace,monospace;letter-spacing:.08em}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -395,6 +399,8 @@ body.paged .gui{opacity:0;visibility:hidden;transition:opacity .3s ease,visibili
 <main id="gallery">
   <canvas id="gl"></canvas>
   <div id="veil"></div>
+  <div id="webglMsg">3D view needs WebGL. Please enable it in your browser settings or open this page in Chrome / the Telegram in-app browser.</div>
+
 </main>
 
 <div class="gui" id="gui">
@@ -566,15 +572,24 @@ const ease = { expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t), out3: t => 1 - 
 const canvas = $('#gl');
 // Some mobile browsers disable WebGL or run out of graphics memory. Keep the
 // rest of the site usable in that case; the phone gets the regular car list.
+const mobileQuery = matchMedia('(max-width:819px), (orientation:portrait) and (max-width:1100px), (orientation:landscape) and (max-height:500px)');
+let hasWebGL = true;
 const renderer = (() => {
-  try {
-    return new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  } catch (error) {
-    console.warn('3D gallery unavailable; using the car list instead.', error);
+  const opts = mobileQuery.matches
+    ? { canvas, antialias: false, alpha: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false }
+    : { canvas, antialias: true, alpha: false, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false };
+  try { return new THREE.WebGLRenderer(opts); }
+  catch (error) {
+    console.warn('3D WebGL unavailable:', error);
+    hasWebGL = false;
+    document.body.classList.add('no-webgl');
     return { setPixelRatio() {}, setSize() {}, render() {}, capabilities: { getMaxAnisotropy: () => 1 } };
   }
 })();
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, mobileQuery.matches ? 1.25 : 2));
+canvas.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); hasWebGL = false; document.body.classList.add('no-webgl');
+});
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
@@ -642,7 +657,7 @@ function carTexture(car) {
   if (texCache.has(car.id)) return texCache.get(car.id);
   const tex = fallbackTex(car); texCache.set(car.id, tex);
   loader.load(car.wall || car.photo, t => {
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), mobileQuery.matches ? 2 : 8);
     // cover fit into the landscape frame: crop the excess, never stretch
     const fa = PW / PH, ia = (t.image.naturalWidth || t.image.width) / (t.image.naturalHeight || t.image.height);
     if (ia > fa) { const r = fa / ia; t.repeat.set(r, 1); t.offset.set((1 - r) / 2, 0); }
