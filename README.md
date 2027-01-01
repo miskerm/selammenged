@@ -1,68 +1,73 @@
-# Autowell — car marketplace for Ethiopia
+# Selam Menged
 
-A first-person 3D curved gallery (three.js) home screen with car listings, a broker Telegram channel feed, website accounts with a five-day trial, Telebirr screenshot payments, Premium listings and an admin dashboard. Buyers contact sellers directly; Autowell does not sell cars itself.
+A first-person 3D curved gallery (three.js) car marketplace for Ethiopia, with a secure admin dashboard, Turso database, Cloudflare R2 photo storage, and a Telegram channel feed for the broker. Buyers only enter their phone number to be contacted; there is no buyer account.
 
-## Front end (no build step)
+## Project layout
 
-`public/index.html` is the complete gallery + UI (embedded fonts and the owner's sample car photos). Open it directly or serve `public/` — no bundler required. Copy `index.html` into `public/` after editing:
+| Path | Purpose |
+|---|---|
+| `index.html` | Public curved 3D gallery (with a 2D canvas projection fallback when WebGL is blocked), car page, list, phone-only contact form |
+| `admin.html` | Admin dashboard (`/admin`): login, add/edit/hide/delete cars and upload photos |
+| `public/art-sheet.png` | Original 1744×2336 artwork sheet used as the local visual fallback |
+| `public/uploads/` | Local photo storage used only in `npm run dev` when R2 credentials are absent |
+| `api/_lib/` | Shared config, HTTP/error handling, Turso DB, R2/local storage, admin auth |
+| `api/cars/` | `GET/POST /api/cars`, `GET/PATCH/DELETE /api/cars/:id` |
+| `api/admin/` | `POST /api/admin/login`, `POST /api/admin/logout` |
+| `api/telegram/webhook.js` | `POST /api/telegram/webhook` for broker channel posts |
+| `api/leads.js` | `POST /api/leads` — buyer phone number only |
+| `api/health.js` | `GET /api/health` — DB and storage status |
+| `vite.config.js` | Dev-only local API + `/admin` routing; production Vite build inputs |
+| `vercel.json` | Vercel build, serverless API routes and rewrites |
 
-```bash
-cp index.html public/index.html
-```
+Unused placeholder car images (`public/car-1.jpg`–`car-4.jpg`) were removed; the live collection comes from Turso, with `public/art-sheet.png` as the local fallback.
 
-## Server setup
+## Run locally
 
 ```bash
 npm install
-cp .env.example .env
-# fill in every variable, then load the environment (e.g. set -a; source .env; set +a)
 npm run dev
 ```
 
-`config/env.js` fails loudly at startup if any required variable is missing. Turso migrations run from `server/db/schema.sql`.
+Open `http://localhost:5173/` for the gallery and `http://localhost:5173/admin` for the dashboard. Without Turso/R2 credentials, dev mode uses `local-dev.db` (SQLite) and `public/uploads/` for photos automatically.
 
-### Environment variables
+**Admin login:** username `misker`, password `miskerjr` (override with `ADMIN_USERNAME` / `ADMIN_PASSWORD`).
 
-`TURSO_URL`, `TURSO_TOKEN`, `BOT_TOKEN`, `WEBHOOK_SECRET`, `BROKER_TELEGRAM_ID`, `GROUP_ID` (numeric id of the `Misker_10` channel), `CHANNEL_USERNAME` (`Misker_10`), `PRICE_PREMIUM_ETB`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL`, `TRIAL_DAYS`, `PRICE_ETB`, `BROKER_TELEBIRR_NUMBER`, `BROKER_TELEBIRR_NAME` (optional `PORT`).
+## Vercel setup
 
-### Telegram broker channel
+Import this folder into Vercel. `vercel.json` uses `@vercel/static-build` (`dist`) and `@vercel/node` for `api/**/*.js`, with rewrites for `/` → `/index.html` and `/admin` → `/admin.html`. The build succeeds without credentials; API actions that need them return a clear `503 Setup error` naming the missing variables.
 
-The broker can publish a vehicle as a single post or photo album in the configured Telegram channel. Add the bot as a channel administrator with permission to post/read channel updates. Set `BOT_TOKEN`, `WEBHOOK_SECRET`, and `GROUP_ID=@Misker_10` in the environment (a numeric channel ID also works).
+In **Vercel → Project → Settings → Environment Variables**, add:
 
-Use either labeled lines or the positional format below. A photo album is imported as one car; its caption should be on the first photo.
+| Variable | Description |
+|---|---|
+| `TURSO_URL` | Turso database URL (`libsql://...`) |
+| `TURSO_TOKEN` | Turso auth token |
+| `R2_ACCOUNT_ID` | Cloudflare R2 account ID |
+| `R2_ACCESS_KEY_ID` | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | R2 API token secret |
+| `R2_BUCKET` | R2 bucket name |
+| `R2_PUBLIC_URL` | Public/custom domain for the R2 bucket (no trailing slash) |
+| `ADMIN_USERNAME` | Admin username (default `misker`) |
+| `ADMIN_PASSWORD` | Admin password (default `miskerjr` — change before public launch) |
+| `SESSION_SECRET` | Long random secret used to sign the HttpOnly admin session cookie |
+| `BOT_TOKEN` | Telegram bot token (for the `Misker_10` channel webhook) |
+| `WEBHOOK_SECRET` | Secret token header for `POST /api/telegram/webhook` |
+| `GROUP_ID` | Numeric/channel ID for the `Misker_10` Telegram channel |
 
-```text
-Make: Toyota
-Model: Corolla
-Year: 2018
-Price: 1,500,000 ETB
-Description: Clean interior, recently serviced.
-```
+Every uploaded car photo is converted to 400 / 1000 / 1800 px WebP copies; the three R2 object keys are stored in the matching `car_photos` record in Turso, and URLs are generated from `R2_PUBLIC_URL`. The 3D wall uses the 400 px copy, the car page and cards use the 1000 px copy, and zoom uses the 1800 px copy.
 
-Or, positionally: make, model, year, price, then description, each on its own line. The webhook imports new and edited channel posts to the cars table. To hide a listing, post `SOLD` as a reply to its original channel post.
+### Telegram channel
 
-After deploying the project to Vercel, register the webhook with Telegram using the deployment's HTTPS domain and the same `WEBHOOK_SECRET` configured in Vercel. Set allowed updates to `channel_post` and `edited_channel_post`, and use one webhook connection so album messages arrive in order. Do not put the bot token or webhook secret in frontend files or commit them.
-
-### Ordering and Premium
-
-Cars are sorted alphabetically A→Z by make, model, then year. Premium cars appear in their own Premium row at the top of the list and are marked in the gallery. Both the 3D walk and cursor-paged API (24 at a time, 30-second cache) follow this order.
-
-### Trial, payments and Premium
-
-New accounts get `TRIAL_DAYS` (5) free days starting at registration. After expiry posting is locked and their cars are hidden until a payment is approved. `/api/payments` issues a unique `AW-xxxxx` code; the screenshot uploaded on the website is stored on R2 and forwarded to the broker's private chat with Approve/Reject buttons. Approval sets `paid_until` (or `premium_until` for Premium) and unhides/marks their cars. Duplicate Telebirr transaction ids are rejected.
+The channel is **Telegram** (`Misker_10`). Add the bot as an administrator of that channel with permission to read channel posts, then register the webhook at `https://<your-domain>/api/telegram/webhook` with `X-Telegram-Bot-Api-Secret-Token` set to `WEBHOOK_SECRET`. Only posts from `GROUP_ID` are accepted. Caption format: make, model, year, price, then description (one per line), or labeled `Make:` / `Model:` / `Year:` / `Price:` / `Description:` lines. Photo albums become one car; reply `SOLD` to hide/mark sold.
 
 ### Admin
 
-`/admin.html` (API under `/api/admin/*`) is restricted to the broker: overview counts, cars/users/payments tables, feature/edit/hide/sold/delete, trial extension and debug panel.
+Sign in at `/admin` with `misker` / `miskerjr`. Add, edit, hide or delete cars and upload up to 10 photos (10 MB each, images only). Saved cars appear in the admin list and public gallery immediately and after a refresh.
 
-## Tests
+## Commands
 
 ```bash
-npm test
+npm install     # install dependencies and update package-lock.json
+npm run build   # build dist/ for Vercel
+npm run dev     # local dev server with local API routes
 ```
-
-Covers Telegram signature verification, caption parsing, trial/paid/premium dates, and payment approval rules.
-
-## Deploy
-
-Deploy the Node server behind HTTPS (Fly.io / Railway / VPS + Caddy) with the env vars set, point the Telegram webhook at it, and configure `R2_PUBLIC_URL` as a Cloudflare R2 custom domain with long cache headers. `GET /api/health` checks the database and storage configuration.

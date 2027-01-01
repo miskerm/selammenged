@@ -374,9 +374,9 @@ body.paged .gui{opacity:0;visibility:hidden;transition:opacity .3s ease,visibili
   .headline{font-size:calc(150*var(--u))}
 }
 /* Shown only if the device has no WebGL at all */
-body.no-webgl #gl,body.no-webgl #veil{display:none}
-body.no-webgl #webglMsg{display:flex}
-#webglMsg{display:none;position:fixed;inset:52px 0 0;z-index:12;align-items:center;justify-content:center;text-align:center;padding:24px;background:linear-gradient(180deg,#FBEEDF 0%,#FBEEDF 38%,#B83A2D 38%,#AD3428 100%);color:#FFF9EC;font:12px ui-monospace,monospace;letter-spacing:.08em}
+#gl2d{position:absolute;inset:0;width:100%;height:100%;display:none}
+body.no-webgl2d #gl{display:none}
+body.no-webgl2d #gl2d{display:block}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
@@ -399,7 +399,7 @@ body.no-webgl #webglMsg{display:flex}
 <main id="gallery">
   <canvas id="gl"></canvas>
   <div id="veil"></div>
-  <div id="webglMsg">3D view needs WebGL. Please enable it in your browser settings or open this page in Chrome / the Telegram in-app browser.</div>
+  <canvas id="gl2d" aria-label="Curved car gallery"></canvas>
 
 </main>
 
@@ -570,6 +570,9 @@ const ease = { expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t), out3: t => 1 - 
 
 /* ---------------- three.js room ---------------- */
 const canvas = $('#gl');
+const canvas2d = $('#gl2d');
+let ctx2d = null, sheetImg = null;
+const img2d = new Map(), drawn2d = [];
 // Some mobile browsers disable WebGL or run out of graphics memory. Keep the
 // rest of the site usable in that case; the phone gets the regular car list.
 const mobileQuery = matchMedia('(max-width:819px), (orientation:portrait) and (max-width:1100px), (orientation:landscape) and (max-height:500px)');
@@ -582,13 +585,14 @@ const renderer = (() => {
   catch (error) {
     console.warn('3D WebGL unavailable:', error);
     hasWebGL = false;
-    document.body.classList.add('no-webgl');
+    document.body.classList.add('no-webgl2d');
+    start2D();
     return { setPixelRatio() {}, setSize() {}, render() {}, capabilities: { getMaxAnisotropy: () => 1 } };
   }
 })();
 renderer.setPixelRatio(Math.min(devicePixelRatio, mobileQuery.matches ? 1.25 : 2));
 canvas.addEventListener('webglcontextlost', e => {
-  e.preventDefault(); hasWebGL = false; document.body.classList.add('no-webgl');
+  e.preventDefault(); hasWebGL = false; document.body.classList.add('no-webgl2d'); start2D();
 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
@@ -750,6 +754,147 @@ function buildFrames() {
   });
 }
 
+
+/* ---------------- 2D curved corridor (same scroll/drag walk without WebGL) ---------------- */
+function loadImg2d(url) {
+  if (!url || img2d.has(url)) return img2d.get(url) || null;
+  const im = new Image(); im.decoding = 'async';
+  im.onload = () => { if (!hasWebGL) render2D(); };
+  im.onerror = () => img2d.delete(url);
+  im.src = url; img2d.set(url, im); return im;
+}
+function start2D() {
+  ctx2d = canvas2d.getContext('2d');
+  resize2D();
+}
+function resize2D() {
+  if (!ctx2d) return;
+  const r = Math.min(devicePixelRatio || 1, 1.5);
+  canvas2d.width = Math.max(1, Math.round(innerWidth * r));
+  canvas2d.height = Math.max(1, Math.round(innerHeight * r));
+  ctx2d.setTransform(r, 0, 0, r, 0, 0);
+}
+function drawCover2d(ctx, im, x, y, w, h, car) {
+  if (im && im.complete && im.naturalWidth) {
+    const sx = 0, sy = 0, sw = im.naturalWidth, sh = im.naturalHeight;
+    const ia = sw / sh, fa = w / h;
+    let cw = sw, ch = sh, cx = sx, cy = sy;
+    if (ia > fa) { cw = sh * fa; cx = sx + (sw - cw) / 2; }
+    else { ch = sw / fa; cy = sy + (sh - ch) / 2; }
+    ctx.drawImage(im, cx, cy, cw, ch, x, y, w, h);
+  } else {
+    ctx.fillStyle = '#FED7B8'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#59171b'; ctx.lineWidth = Math.max(2, w * .01); ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#59171b'; ctx.textAlign = 'center';
+    ctx.font = `500 ${Math.max(12, w * .09)}px Georgia,serif`;
+    ctx.fillText(car ? `${car.make} ${car.model}` : '', x + w / 2, y + h / 2, w * .88);
+  }
+}
+function project2d(v, f, x, y, z) {
+  v.set(x, y, z); if (f) f.group.localToWorld(v); v.project(camera);
+  return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, z: v.z };
+}
+function render2D() {
+  if (!ctx2d) return;
+  const W = innerWidth, H = innerHeight, ctx = ctx2d;
+  drawn2d.length = 0;
+  camera.updateMatrixWorld(); scene.updateMatrixWorld(true);
+  // curved gallery wall + ceiling gradient
+  const wall = ctx.createLinearGradient(0, 0, 0, H);
+  wall.addColorStop(0, '#59171b'); wall.addColorStop(.2, '#9B4B47');
+  wall.addColorStop(.36, '#E3B39E'); wall.addColorStop(.52, '#FED7B8'); wall.addColorStop(1, '#FBEEDF');
+  ctx.fillStyle = wall; ctx.fillRect(0, 0, W, H);
+  // ceiling stripes converging slightly with scroll
+  ctx.save(); ctx.globalAlpha = .05;
+  for (let k = 0; k < 10; k++) {
+    const a = k / 10 * Math.PI * 2 + st.th * .5;
+    ctx.beginPath(); ctx.moveTo(W / 2, H * .04);
+    ctx.arc(W / 2, H * .04, W * 1.5, a, a + Math.PI / 20); ctx.closePath();
+    ctx.fillStyle = k % 2 ? '#F1BBA8' : '#FCEFE2'; ctx.fill();
+  }
+  ctx.restore();
+  // curved red carpet floor (matches the 3D room horizon)
+  ctx.beginPath(); ctx.moveTo(0, H * .41);
+  ctx.quadraticCurveTo(W / 2, H * .52, W, H * .41);
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  const floor = ctx.createRadialGradient(W / 2, H * .46, W * .12, W / 2, H * .55, W * .9);
+  floor.addColorStop(0, '#C84536'); floor.addColorStop(.6, '#B83A2D'); floor.addColorStop(1, '#AD3428');
+  ctx.fillStyle = floor; ctx.fill();
+  // sort frames far to near using real 3D distance from the camera
+  const list = [];
+  for (const f of frames) {
+    if (st.mode === 'focus' && f.side === 'in') continue;
+    list.push({ f, dist: camera.position.distanceTo(f.group.position) });
+  }
+  list.sort((a, b) => b.dist - a.dist);
+  const v = new THREE.Vector3();
+  for (const { f } of list) {
+    const tl = project2d(v, f, -PW / 2, PY + PH / 2, .077);
+    const tr = project2d(v, f, PW / 2, PY + PH / 2, .077);
+    const br = project2d(v, f, PW / 2, PY - PH / 2, .077);
+    const bl = project2d(v, f, -PW / 2, PY - PH / 2, .077);
+    const ftl = project2d(v, f, -(PW + .07) / 2, PY + (PH + .07) / 2, .045);
+    const ftr = project2d(v, f, (PW + .07) / 2, PY + (PH + .07) / 2, .045);
+    const fbr = project2d(v, f, (PW + .07) / 2, PY - (PH + .07) / 2, .045);
+    const fbl = project2d(v, f, -(PW + .07) / 2, PY - (PH + .07) / 2, .045);
+    const pts = [tl, tr, br, bl];
+    if (pts.some(p => p.z < -1 || p.z > 1 || Math.abs(p.x) > W * 2.5 || Math.abs(p.y) > H * 2.5)) continue;
+    const minX = Math.min(tl.x, tr.x, br.x, bl.x), maxX = Math.max(tl.x, tr.x, br.x, bl.x);
+    const minY = Math.min(tl.y, tr.y, br.y, bl.y), maxY = Math.max(tl.y, tr.y, br.y, bl.y);
+    if (maxX < -40 || minX > W + 40 || maxY < -40 || minY > H + 40) continue;
+    const car = carById(f.carId) || SAMPLE_CARS[0];
+    // halo
+    const cx = (tl.x + tr.x + br.x + bl.x) / 4, cy = (tl.y + tr.y + br.y + bl.y) / 4;
+    const rad = Math.max(20, Math.max(maxX - minX, maxY - minY) * .9);
+    const halo = ctx.createRadialGradient(cx, cy, rad * .1, cx, cy, rad);
+    halo.addColorStop(0, 'rgba(255,232,180,.5)'); halo.addColorStop(1, 'rgba(255,232,180,0)');
+    ctx.fillStyle = halo; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    // gold frame
+    ctx.beginPath(); ctx.moveTo(ftl.x, ftl.y); ctx.lineTo(ftr.x, ftr.y);
+    ctx.lineTo(fbr.x, fbr.y); ctx.lineTo(fbl.x, fbl.y); ctx.closePath();
+    ctx.fillStyle = '#D3AA72'; ctx.fill();
+    // photo clipped to the projected quad, affine-mapped from its corners
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y);
+    ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath(); ctx.clip();
+    const im = loadImg2d(car.wall || car.photo);
+    const iw = (im && im.naturalWidth) || 800, ih = (im && im.naturalHeight) || 550;
+    if (im && im.complete && im.naturalWidth) {
+      const fa = (maxX - minX) / Math.max(1, maxY - minY), ia = iw / ih;
+      let sx = 0, sy = 0, sw = iw, sh = ih;
+      if (ia > fa) { sw = ih * fa; sx = (iw - sw) / 2; }
+      else { sh = iw / fa; sy = (ih - sh) / 2; }
+      ctx.transform((tr.x - tl.x) / sw, (tr.y - tl.y) / sw, (bl.x - tl.x) / sh, (bl.y - tl.y) / sh, tl.x, tl.y);
+      ctx.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
+    } else {
+      ctx.fillStyle = '#FED7B8'; ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.fillStyle = '#59171b'; ctx.textAlign = 'center';
+      ctx.font = `500 ${Math.max(11, (maxY - minY) * .1)}px Georgia,serif`;
+      ctx.fillText(`${car.make} ${car.model}`, cx, cy, Math.max(40, maxX - minX) * .9);
+    }
+    ctx.restore();
+    // label under the frame (same two-line style as 3D)
+    const lp = project2d(v, f, -1.15 / 2, PY - PH / 2 - .36, .02);
+    const fs = Math.max(9, Math.min(30, (maxX - minX) * .105));
+    if (fs >= 10 && lp.x > -W * .3 && lp.x < W * 1.1) {
+      ctx.fillStyle = '#3A3550'; ctx.textAlign = 'left';
+      ctx.font = `500 ${fs}px Georgia,serif`;
+      ctx.fillText(`${car.make} ${car.model}`, lp.x, lp.y, Math.max(60, (maxX - minX) * 1.8));
+      ctx.globalAlpha = .7; ctx.font = `${Math.max(9, fs * .55)}px ui-monospace,monospace`;
+      ctx.fillText(String(car.year), lp.x, lp.y + fs * 1.15, Math.max(60, (maxX - minX) * 1.8));
+      ctx.globalAlpha = 1;
+    }
+    drawn2d.push({ slot: f.slot, x: minX, y: minY, w: maxX - minX, h: maxY - minY });
+  }
+}
+function pick2D(x, y) {
+  for (let i = drawn2d.length - 1; i >= 0; i--) {
+    const r = drawn2d[i];
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return r.slot;
+  }
+  return -1;
+}
+
 /* ---------------- camera poses ---------------- */
 // pose: th (angle round the axis), r (radius), yaw (0 = along the corridor, PI/2 = facing the outer wall), y, pitch
 const WALK = { r: 15.6, yaw: -.3, y: 1.92, pitch: -.12 };
@@ -852,6 +997,7 @@ $('#prev').addEventListener('click', () => { if (st.mode === 'focus') stepBack()
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), pointer = { x: -1, y: -1 };
 const printMeshes = () => frames.map(f => f.print);
 function pick(x, y) {
+  if (!hasWebGL) return pick2D(x, y);
   ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObjects(printMeshes(), false)[0];
   return hit ? hit.object.userData.slot : -1;
@@ -868,6 +1014,7 @@ function setHint(focus) {
 /* ---------------- pill ---------------- */
 const pill = $('#pill');
 function projectSlot(s) {
+  if (!hasWebGL) { const r = drawn2d.find(d => d.slot === s) || drawn2d[0] || { x: innerWidth / 2, y: innerHeight * .4, w: 100, h: 70 }; return { x: r.x, y: r.y, w: r.w, h: r.h }; }
   const f = frames[s], pts = [[-PW / 2, PY + PH / 2], [PW / 2, PY + PH / 2], [-PW / 2, PY - PH / 2], [PW / 2, PY - PH / 2]];
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   pts.forEach(([px, py]) => { tmpV.set(px, py, .08); f.group.localToWorld(tmpV); tmpV.project(camera);
@@ -1642,7 +1789,7 @@ st.th = st.thTarget = slotAngle(0) + D(); st.pose = walkPose();
 let last = performance.now();
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
-  camera.fov = w / h < 1 ? 70 : 56; camera.updateProjectionMatrix(); refreshArt();
+  camera.fov = w / h < 1 ? 70 : 56; camera.updateProjectionMatrix(); refreshArt(); resize2D();
 }
 addEventListener('resize', resize); resize();
 function tick(now) {
@@ -1669,13 +1816,13 @@ function tick(now) {
       const r = projectSlot(st.focusSlot); pill.classList.add('on');
       pill.style.transform = `translate(${r.x + r.w / 2}px,${r.y + r.h * .55}px) translate(-50%,-50%)`;
     } else { pill.classList.remove('on'); if (st.mode === 'walk' && pointer.x >= 0 && !drag) gal.style.cursor = pick(pointer.x, pointer.y) >= 0 ? 'pointer' : ''; }
-    renderer.render(scene, camera);
+    if (hasWebGL) renderer.render(scene, camera); else render2D();
   }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 void loadRemoteCars();
-window.__st = st; window.__cam = camera; window.__scene = scene; window.__frames = frames; window.__cars = allCars; window.__query = q => { qInput.value = q; applyQuery(); };
+window.__st = st; window.__cam = camera; window.__scene = scene; window.__frames = frames; window.__cars = allCars; window.__drawn2d = drawn2d; window.__query = q => { qInput.value = q; applyQuery(); };
 </script>
 </body>
 </html>

@@ -35,7 +35,7 @@ export async function withError(req, res, fn) {
   } catch (e) {
     const status = e.status || 500;
     const message = status === 500 ? 'Server error. Please try again.' : e.message;
-    console.warn(`[api] ${new Date().toISOString()} ${req.method} ${req.url} status=${status} ms=${Date.now() - started} ${message}`);
+    console.warn(`[api] ${new Date().toISOString()} ${req.method} ${req.url} status=${status} ms=${Date.now() - started} ${message}`, status === 500 ? e.stack?.split('\n').slice(0,3).join(' | ') : '');
     if (!res.headersSent) send(res, status, { error: message });
   }
 }

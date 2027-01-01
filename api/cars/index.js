@@ -13,7 +13,7 @@ function validateCar(b) {
   return null;
 }
 
-export async function carWithPhotos(c, photos) {
+export function carWithPhotos(c, photos) {
   return { ...c, photos: photos.filter(p => p.car_id === c.id).map(p => photoUrls(p, c.publicUrl)) };
 }
 

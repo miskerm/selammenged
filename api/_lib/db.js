@@ -1,14 +1,31 @@
-import { createClient } from '@tursodatabase/serverless/compat';
+import { DatabaseSync } from 'node:sqlite';
 import { requireEnv } from './config.js';
 
 let clientPromise = null;
-export function db() {
+function localClient(path) {
+  const native = new DatabaseSync(path.replace(/^file:/, ''));
+  return {
+    execute(input, extraArgs = []) {
+      const sql = typeof input === 'string' ? input : input.sql;
+      const args = typeof input === 'string' ? extraArgs : (input.args || []);
+      const stmt = native.prepare(sql);
+      if (/^\s*(SELECT|PRAGMA|WITH)\b/i.test(sql)) return { rows: stmt.all(...args) };
+      const info = stmt.run(...args);
+      return { rows: [], rowsAffected: info.changes, lastInsertRowid: info.lastInsertRowid };
+    },
+    executeBatch(stmts) { for (const s of stmts) this.execute(typeof s === 'string' ? { sql: s } : s); },
+  };
+}
+export async function db() {
   if (!clientPromise) {
     const { TURSO_URL: configuredUrl, TURSO_TOKEN: configuredToken } = requireEnv(['TURSO_URL', 'TURSO_TOKEN']);
-    const TURSO_URL = configuredUrl.trim();
-    const TURSO_TOKEN = configuredToken.trim();
-    const auth = !TURSO_URL.startsWith('file:') && TURSO_TOKEN ? { authToken: TURSO_TOKEN } : {};
-    clientPromise = Promise.resolve(createClient({ url: TURSO_URL, ...auth }));
+    const url = configuredUrl.trim();
+    if (url.startsWith('file:')) {
+      clientPromise = Promise.resolve(localClient(url));
+    } else {
+      const { createClient } = await import('@tursodatabase/serverless/compat');
+      clientPromise = Promise.resolve(createClient({ url, ...((configuredToken || '').trim() ? { authToken: configuredToken.trim() } : {}) }));
+    }
   }
   return clientPromise;
 }
