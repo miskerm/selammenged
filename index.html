@@ -572,7 +572,7 @@ const ease = { expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t), out3: t => 1 - 
 const canvas = $('#gl');
 const canvas2d = $('#gl2d');
 let ctx2d = null, sheetImg = null;
-const img2d = new Map(), drawn2d = [];
+const img2d = new Map(), drawn2d = [], labels2d = [];
 // Some mobile browsers disable WebGL or run out of graphics memory. Keep the
 // rest of the site usable in that case; the phone gets the regular car list.
 const mobileQuery = matchMedia('(max-width:819px), (orientation:portrait) and (max-width:1100px), (orientation:landscape) and (max-height:500px)');
@@ -805,7 +805,7 @@ function visibleProject(v, x, y, z) {
 function roomStrips() {
   const strips = [], NSEG = 160, v = new THREE.Vector3();
   for (let k = 0; k < NSEG; k++) {
-    const a0 = k / NSEG * Math.PI * 2, a1 = (k + 1.03) / NSEG * Math.PI * 2;
+    const a0 = k / NSEG * Math.PI * 2, a1 = (k + 1.04) / NSEG * Math.PI * 2;
     const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
     const add = (kind, r0, y0, r1, y1, r2, y2, r3, y3, fill, stops) => {
       const p = [
@@ -837,7 +837,7 @@ function roomStrips() {
 function render2D() {
   if (!ctx2d) return;
   const W = innerWidth, Hh = innerHeight, ctx = ctx2d;
-  drawn2d.length = 0;
+  drawn2d.length = 0; labels2d.length = 0;
   camera.updateMatrixWorld(); scene.updateMatrixWorld(true);
   const bg = ctx.createLinearGradient(0, 0, 0, Hh);
   bg.addColorStop(0, '#59171b'); bg.addColorStop(.36, '#E3B39E');
@@ -859,10 +859,8 @@ function render2D() {
     const p = st.p;
     ctx.beginPath(); ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[1].x, p[1].y);
     ctx.lineTo(p[2].x, p[2].y); ctx.lineTo(p[3].x, p[3].y); ctx.closePath();
-    if (st.stops) ctx.fillStyle = wallGrads.get(st.kind);
-    else ctx.fillStyle = st.fill;
+    ctx.fillStyle = st.stops ? wallGrads.get(st.kind) : st.fill;
     ctx.fill();
-    if (!st.stops) { ctx.lineWidth = 1; ctx.strokeStyle = st.fill; ctx.stroke(); }
   }
   // sort frames far to near using real 3D distance from the camera
   const list = [];
@@ -917,19 +915,31 @@ function render2D() {
       ctx.fillText(`${car.make} ${car.model}`, cx, cy, Math.max(40, maxX - minX) * .9);
     }
     ctx.restore();
-    // label under the frame (same two-line style as 3D)
     const lp = project2d(v, f, -1.15 / 2, PY - PH / 2 - .36, .02);
-    const fs = Math.max(9, Math.min(30, (maxX - minX) * .105));
-    if (fs >= 10 && lp.x > -W * .3 && lp.x < W * 1.1) {
-      ctx.fillStyle = '#3A3550'; ctx.textAlign = 'left';
-      ctx.font = `500 ${fs}px Georgia,serif`;
-      ctx.fillText(`${car.make} ${car.model}`, lp.x, lp.y, Math.max(60, (maxX - minX) * 1.8));
-      ctx.globalAlpha = .7; ctx.font = `${Math.max(9, fs * .55)}px ui-monospace,monospace`;
-      ctx.fillText(String(car.year), lp.x, lp.y + fs * 1.15, Math.max(60, (maxX - minX) * 1.8));
-      ctx.globalAlpha = 1;
-    }
+    labels2d.push({ car, x: lp.x, y: Math.min(Math.max(maxY + 16, lp.y), Hh * .53), fs: Math.max(isMobile() ? 11 : 13, Math.min(30, (maxX - minX) * .13)), w: maxX - minX });
     drawn2d.push({ slot: f.slot, x: minX, y: minY, w: maxX - minX, h: maxY - minY });
   }
+  // car names under the frames (same Newsreader + DM Mono style as the 3D wall)
+  const used = [];
+  labels2d.sort((a, b) => b.w - a.w);
+  ctx.shadowColor = 'rgba(254,215,184,.85)'; ctx.shadowBlur = 3;
+  for (const l of labels2d) {
+    const x = Math.max(8, Math.min(W - 110, l.x));
+    const y = l.y;
+    if (y < 60 || y > Hh - 120) continue;
+    const title = `${l.car.make} ${l.car.model}`;
+    ctx.font = `500 ${l.fs}px "Newsreader", Georgia, serif`;
+    const tw = Math.min(150, ctx.measureText(title).width);
+    const box = { x0: x - 2, y0: y - l.fs, x1: x + tw + 4, y1: y + l.fs * 1.65 };
+    if (used.some(u => box.x0 < u.x1 && box.x1 > u.x0 && box.y0 < u.y1 && box.y1 > u.y0)) continue;
+    used.push(box);
+    ctx.fillStyle = '#59171b'; ctx.textAlign = 'left';
+    ctx.fillText(title, x, y, 150);
+    ctx.globalAlpha = .7; ctx.font = `${Math.max(9, l.fs * .55)}px "DM Mono", ui-monospace, monospace`;
+    ctx.fillText(String(l.car.year), x, y + l.fs * 1.15, 150);
+    ctx.globalAlpha = 1;
+  }
+  ctx.shadowBlur = 0;
 }
 function pick2D(x, y) {
   for (let i = drawn2d.length - 1; i >= 0; i--) {
