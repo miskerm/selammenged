@@ -572,7 +572,7 @@ const ease = { expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t), out3: t => 1 - 
 const canvas = $('#gl');
 const canvas2d = $('#gl2d');
 let ctx2d = null, sheetImg = null;
-const img2d = new Map(), drawn2d = [], labels2d = [];
+const img2d = new Map(), drawn2d = [];
 // Some mobile browsers disable WebGL or run out of graphics memory. Keep the
 // rest of the site usable in that case; the phone gets the regular car list.
 const mobileQuery = matchMedia('(max-width:819px), (orientation:portrait) and (max-width:1100px), (orientation:landscape) and (max-height:500px)');
@@ -790,6 +790,18 @@ function drawCover2d(ctx, im, x, y, w, h, car) {
     ctx.fillText(car ? `${car.make} ${car.model}` : '', x + w / 2, y + h / 2, w * .88);
   }
 }
+function drawQuadImg(ctx, im, tl, tr, br, bl, alpha = 1) {
+  if (!im) return;
+  const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height;
+  if (!iw || !ih) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y);
+  ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath(); ctx.clip();
+  ctx.transform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+  ctx.drawImage(im, 0, 0, iw, ih);
+  ctx.restore();
+}
 function project2d(v, f, x, y, z) {
   v.set(x, y, z); if (f) f.group.localToWorld(v); v.project(camera);
   return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, z: v.z };
@@ -837,7 +849,7 @@ function roomStrips() {
 function render2D() {
   if (!ctx2d) return;
   const W = innerWidth, Hh = innerHeight, ctx = ctx2d;
-  drawn2d.length = 0; labels2d.length = 0;
+  drawn2d.length = 0;
   camera.updateMatrixWorld(); scene.updateMatrixWorld(true);
   const bg = ctx.createLinearGradient(0, 0, 0, Hh);
   bg.addColorStop(0, '#59171b'); bg.addColorStop(.36, '#E3B39E');
@@ -885,61 +897,67 @@ function render2D() {
     const minY = Math.min(tl.y, tr.y, br.y, bl.y), maxY = Math.max(tl.y, tr.y, br.y, bl.y);
     if (maxX < -40 || minX > W + 40 || maxY < -40 || minY > Hh + 40) continue;
     const car = carById(f.carId) || SAMPLE_CARS[0];
-    // halo
-    const cx = (tl.x + tr.x + br.x + bl.x) / 4, cy = (tl.y + tr.y + br.y + bl.y) / 4;
-    const rad = Math.max(20, Math.max(maxX - minX, maxY - minY) * .9);
-    const halo = ctx.createRadialGradient(cx, cy, rad * .1, cx, cy, rad);
-    halo.addColorStop(0, 'rgba(255,232,180,.5)'); halo.addColorStop(1, 'rgba(255,232,180,0)');
-    ctx.fillStyle = halo; ctx.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
-    // gold frame
+    // halo + shadow + gold frame + photo + label + premium tag — all projected from the 3D frame group
+    const hp = [
+      project2d(v, f, -PW * 1.35 / 2, PY + .05 + PH * 1.95 / 2, .005),
+      project2d(v, f, PW * 1.35 / 2, PY + .05 + PH * 1.95 / 2, .005),
+      project2d(v, f, PW * 1.35 / 2, PY + .05 - PH * 1.95 / 2, .005),
+      project2d(v, f, -PW * 1.35 / 2, PY + .05 - PH * 1.95 / 2, .005),
+    ];
+    drawQuadImg(ctx, haloTex.image, hp[0], hp[1], hp[2], hp[3], .85);
+    const sp = [
+      project2d(v, f, .05 - PW * 1.1 / 2, PY - .06 + PH * 1.28 / 2, .01),
+      project2d(v, f, .05 + PW * 1.1 / 2, PY - .06 + PH * 1.28 / 2, .01),
+      project2d(v, f, .05 + PW * 1.1 / 2, PY - .06 - PH * 1.28 / 2, .01),
+      project2d(v, f, .05 - PW * 1.1 / 2, PY - .06 - PH * 1.28 / 2, .01),
+    ];
+    drawQuadImg(ctx, shadowTex.image, sp[0], sp[1], sp[2], sp[3]);
     ctx.beginPath(); ctx.moveTo(ftl.x, ftl.y); ctx.lineTo(ftr.x, ftr.y);
     ctx.lineTo(fbr.x, fbr.y); ctx.lineTo(fbl.x, fbl.y); ctx.closePath();
     ctx.fillStyle = '#D3AA72'; ctx.fill();
-    // photo clipped to the projected quad, affine-mapped from its corners
-    ctx.save();
-    ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath(); ctx.clip();
     const im = loadImg2d(car.wall || car.photo);
-    const iw = (im && im.naturalWidth) || 800, ih = (im && im.naturalHeight) || 550;
     if (im && im.complete && im.naturalWidth) {
+      const iw = im.naturalWidth, ih = im.naturalHeight;
       const fa = (maxX - minX) / Math.max(1, maxY - minY), ia = iw / ih;
       let sx = 0, sy = 0, sw = iw, sh = ih;
       if (ia > fa) { sw = ih * fa; sx = (iw - sw) / 2; }
       else { sh = iw / fa; sy = (ih - sh) / 2; }
-      ctx.transform((tr.x - tl.x) / sw, (tr.y - tl.y) / sw, (bl.x - tl.x) / sh, (bl.y - tl.y) / sh, tl.x, tl.y);
-      ctx.drawImage(im, sx, sy, sw, sh, 0, 0, sw, sh);
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y);
+      ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath(); ctx.clip();
+      ctx.transform((tr.x - tl.x) / sw, (tr.y - tl.y) / sw, (bl.x - tl.x) / sh, (bl.y - tl.y) / sh, tl.x - sx * (tr.x - tl.x) / sw - sy * (bl.x - tl.x) / sh, tl.y - sx * (tr.y - tl.y) / sw - sy * (bl.y - tl.y) / sh);
+      ctx.drawImage(im, 0, 0, iw, ih);
+      ctx.restore();
     } else {
-      ctx.fillStyle = '#FED7B8'; ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y);
+      ctx.lineTo(br.x, br.y); ctx.lineTo(bl.x, bl.y); ctx.closePath();
+      ctx.fillStyle = '#FED7B8'; ctx.fill();
+      const cx = (tl.x + tr.x + br.x + bl.x) / 4, cy = (tl.y + tr.y + br.y + bl.y) / 4;
       ctx.fillStyle = '#59171b'; ctx.textAlign = 'center';
-      ctx.font = `500 ${Math.max(11, (maxY - minY) * .1)}px Georgia,serif`;
-      ctx.fillText(`${car.make} ${car.model}`, cx, cy, Math.max(40, maxX - minX) * .9);
+      ctx.font = `500 ${Math.max(9, (maxY - minY) * .1)}px Georgia,serif`;
+      ctx.fillText(`${car.make} ${car.model}`, cx, cy, Math.max(30, maxX - minX) * .9);
     }
-    ctx.restore();
-    const lp = project2d(v, f, -1.15 / 2, PY - PH / 2 - .36, .02);
-    labels2d.push({ car, x: lp.x, y: Math.min(Math.max(maxY + 16, lp.y), Hh * .53), fs: Math.max(isMobile() ? 11 : 13, Math.min(30, (maxX - minX) * .13)), w: maxX - minX });
+    // label stuck to this frame (same canvas as the 3D labelTex)
+    const lw = 1.15 * (isMobile() ? 2.2 : 1), lh = lw * 260 / 640;
+    const lx = -1.15 / 2, ly = PY - PH / 2 - .36 - (lh - 1.15 * 260 / 640) / 2;
+    const lp = [
+      project2d(v, f, lx, ly + lh / 2, .02),
+      project2d(v, f, lx + lw, ly + lh / 2, .02),
+      project2d(v, f, lx + lw, ly - lh / 2, .02),
+      project2d(v, f, lx, ly - lh / 2, .02),
+    ];
+    drawQuadImg(ctx, labelTex(car).image, lp[0], lp[1], lp[2], lp[3]);
+    if (car.premium) {
+      const tp = [
+        project2d(v, f, PW / 2 - .44, PY + PH / 2 + .14 + .44 * 64 / 200 / 2, .02),
+        project2d(v, f, PW / 2, PY + PH / 2 + .14 + .44 * 64 / 200 / 2, .02),
+        project2d(v, f, PW / 2, PY + PH / 2 + .14 - .44 * 64 / 200 / 2, .02),
+        project2d(v, f, PW / 2 - .44, PY + PH / 2 + .14 - .44 * 64 / 200 / 2, .02),
+      ];
+      drawQuadImg(ctx, tagTex.image, tp[0], tp[1], tp[2], tp[3]);
+    }
     drawn2d.push({ slot: f.slot, x: minX, y: minY, w: maxX - minX, h: maxY - minY });
   }
-  // car names under the frames (same Newsreader + DM Mono style as the 3D wall)
-  const used = [];
-  labels2d.sort((a, b) => b.w - a.w);
-  ctx.shadowColor = 'rgba(254,215,184,.85)'; ctx.shadowBlur = 3;
-  for (const l of labels2d) {
-    const x = Math.max(8, Math.min(W - 110, l.x));
-    const y = l.y;
-    if (y < 60 || y > Hh - 120) continue;
-    const title = `${l.car.make} ${l.car.model}`;
-    ctx.font = `500 ${l.fs}px "Newsreader", Georgia, serif`;
-    const tw = Math.min(150, ctx.measureText(title).width);
-    const box = { x0: x - 2, y0: y - l.fs, x1: x + tw + 4, y1: y + l.fs * 1.65 };
-    if (used.some(u => box.x0 < u.x1 && box.x1 > u.x0 && box.y0 < u.y1 && box.y1 > u.y0)) continue;
-    used.push(box);
-    ctx.fillStyle = '#59171b'; ctx.textAlign = 'left';
-    ctx.fillText(title, x, y, 150);
-    ctx.globalAlpha = .7; ctx.font = `${Math.max(9, l.fs * .55)}px "DM Mono", ui-monospace, monospace`;
-    ctx.fillText(String(l.car.year), x, y + l.fs * 1.15, 150);
-    ctx.globalAlpha = 1;
-  }
-  ctx.shadowBlur = 0;
 }
 function pick2D(x, y) {
   for (let i = drawn2d.length - 1; i >= 0; i--) {
