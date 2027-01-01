@@ -794,32 +794,76 @@ function project2d(v, f, x, y, z) {
   v.set(x, y, z); if (f) f.group.localToWorld(v); v.project(camera);
   return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, z: v.z };
 }
+const WALL_STOPS = [[0, '#59171b'], [.22, '#9B4B47'], [.55, '#E3B39E'], [.85, '#FED7B8'], [1, '#F3C3A6']];
+function visibleProject(v, x, y, z) {
+  v.set(x, y, z);
+  const depth = -v.clone().applyMatrix4(camera.matrixWorldInverse).z;
+  if (depth < .05) return null;
+  v.project(camera);
+  return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, z: v.z, depth };
+}
+function roomStrips() {
+  const strips = [], NSEG = 160, v = new THREE.Vector3();
+  for (let k = 0; k < NSEG; k++) {
+    const a0 = k / NSEG * Math.PI * 2, a1 = (k + 1.03) / NSEG * Math.PI * 2;
+    const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+    const add = (kind, r0, y0, r1, y1, r2, y2, r3, y3, fill, stops) => {
+      const p = [
+        visibleProject(v, r0 * c0, y0, r0 * s0),
+        visibleProject(v, r1 * c1, y1, r1 * s1),
+        visibleProject(v, r2 * c1, y2, r2 * s1),
+        visibleProject(v, r3 * c0, y3, r3 * s0),
+      ];
+      if (p.some(q => !q)) return;
+      if (p.every(q => q.x < -60 || q.x > innerWidth + 60 || q.y < -60 || q.y > innerHeight + 60)) return;
+      const depth = (p[0].depth + p[1].depth + p[2].depth + p[3].depth) / 4;
+      strips.push({ p, depth, fill, stops, kind });
+    };
+    // outer curved wall (dark burgundy ceiling gradient down to peach)
+    add('outer', R, H, R, H, R, 0, R, 0, null, WALL_STOPS);
+    // inner curved pillar wall
+    add('inner', RIN, H, RIN, H, RIN, 0, RIN, 0, null, [[0, '#59171b'], [.25, '#A2554F'], [.6, '#E8BCA8'], [1, '#FED7B8']]);
+    // red carpet floor between the two walls
+    add('floor', RIN, 0, RIN, 0, R, 0, R, 0, '#C84536', null);
+    // burgundy ceiling above the corridor
+    add('ceil', RIN, H, RIN, H, R, H, R, H, '#59171b', null);
+  }
+  strips.sort((a, b) => {
+    const order = { ceil: 0, floor: 1, outer: 2, inner: 2 };
+    return order[a.kind] - order[b.kind] || b.depth - a.depth;
+  });
+  return strips;
+}
 function render2D() {
   if (!ctx2d) return;
-  const W = innerWidth, H = innerHeight, ctx = ctx2d;
+  const W = innerWidth, Hh = innerHeight, ctx = ctx2d;
   drawn2d.length = 0;
   camera.updateMatrixWorld(); scene.updateMatrixWorld(true);
-  // curved gallery wall + ceiling gradient
-  const wall = ctx.createLinearGradient(0, 0, 0, H);
-  wall.addColorStop(0, '#59171b'); wall.addColorStop(.2, '#9B4B47');
-  wall.addColorStop(.36, '#E3B39E'); wall.addColorStop(.52, '#FED7B8'); wall.addColorStop(1, '#FBEEDF');
-  ctx.fillStyle = wall; ctx.fillRect(0, 0, W, H);
-  // ceiling stripes converging slightly with scroll
-  ctx.save(); ctx.globalAlpha = .05;
-  for (let k = 0; k < 10; k++) {
-    const a = k / 10 * Math.PI * 2 + st.th * .5;
-    ctx.beginPath(); ctx.moveTo(W / 2, H * .04);
-    ctx.arc(W / 2, H * .04, W * 1.5, a, a + Math.PI / 20); ctx.closePath();
-    ctx.fillStyle = k % 2 ? '#F1BBA8' : '#FCEFE2'; ctx.fill();
+  const bg = ctx.createLinearGradient(0, 0, 0, Hh);
+  bg.addColorStop(0, '#59171b'); bg.addColorStop(.36, '#E3B39E');
+  bg.addColorStop(.52, '#FED7B8'); bg.addColorStop(.55, '#B83A2D'); bg.addColorStop(1, '#B83A2D');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, Hh);
+  // real 3D curved wall, inner pillar, red carpet floor and ceiling
+  const strips = roomStrips();
+  const wallGrads = new Map();
+  for (const kind of ['outer', 'inner']) {
+    const mine = strips.filter(s => s.kind === kind && s.stops);
+    if (!mine.length) continue;
+    const topY = mine.reduce((a, s) => a + (s.p[0].y + s.p[1].y) / 2, 0) / mine.length;
+    const botY = mine.reduce((a, s) => a + (s.p[2].y + s.p[3].y) / 2, 0) / mine.length;
+    const g = ctx.createLinearGradient(0, topY, 0, botY || topY + 1);
+    for (const [o, col] of mine[0].stops) g.addColorStop(o, col);
+    wallGrads.set(kind, g);
   }
-  ctx.restore();
-  // curved red carpet floor (matches the 3D room horizon)
-  ctx.beginPath(); ctx.moveTo(0, H * .41);
-  ctx.quadraticCurveTo(W / 2, H * .52, W, H * .41);
-  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
-  const floor = ctx.createRadialGradient(W / 2, H * .46, W * .12, W / 2, H * .55, W * .9);
-  floor.addColorStop(0, '#C84536'); floor.addColorStop(.6, '#B83A2D'); floor.addColorStop(1, '#AD3428');
-  ctx.fillStyle = floor; ctx.fill();
+  for (const st of strips) {
+    const p = st.p;
+    ctx.beginPath(); ctx.moveTo(p[0].x, p[0].y); ctx.lineTo(p[1].x, p[1].y);
+    ctx.lineTo(p[2].x, p[2].y); ctx.lineTo(p[3].x, p[3].y); ctx.closePath();
+    if (st.stops) ctx.fillStyle = wallGrads.get(st.kind);
+    else ctx.fillStyle = st.fill;
+    ctx.fill();
+    if (!st.stops) { ctx.lineWidth = 1; ctx.strokeStyle = st.fill; ctx.stroke(); }
+  }
   // sort frames far to near using real 3D distance from the camera
   const list = [];
   for (const f of frames) {
@@ -838,10 +882,10 @@ function render2D() {
     const fbr = project2d(v, f, (PW + .07) / 2, PY - (PH + .07) / 2, .045);
     const fbl = project2d(v, f, -(PW + .07) / 2, PY - (PH + .07) / 2, .045);
     const pts = [tl, tr, br, bl];
-    if (pts.some(p => p.z < -1 || p.z > 1 || Math.abs(p.x) > W * 2.5 || Math.abs(p.y) > H * 2.5)) continue;
+    if (pts.some(p => p.z < -1 || p.z > 1 || Math.abs(p.x) > W * 2.5 || Math.abs(p.y) > Hh * 2.5)) continue;
     const minX = Math.min(tl.x, tr.x, br.x, bl.x), maxX = Math.max(tl.x, tr.x, br.x, bl.x);
     const minY = Math.min(tl.y, tr.y, br.y, bl.y), maxY = Math.max(tl.y, tr.y, br.y, bl.y);
-    if (maxX < -40 || minX > W + 40 || maxY < -40 || minY > H + 40) continue;
+    if (maxX < -40 || minX > W + 40 || maxY < -40 || minY > Hh + 40) continue;
     const car = carById(f.carId) || SAMPLE_CARS[0];
     // halo
     const cx = (tl.x + tr.x + br.x + bl.x) / 4, cy = (tl.y + tr.y + br.y + bl.y) / 4;
